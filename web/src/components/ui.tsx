@@ -211,7 +211,8 @@ export function Modal({
   subtitle,
   children,
   footer,
-  width = 560
+  width = 560,
+  role = 'dialog'
 }: {
   open: boolean;
   onClose: () => void;
@@ -220,16 +221,23 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
+  role?: 'dialog' | 'alertdialog';
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   const labelledById = useId();
 
-  // 弹层计数：应用主内容据此进入 inert（不可聚焦、不被读屏读到）
+  // 弹层计数：应用主内容据此进入 inert（不可聚焦、不被读屏读到）。
+  // 同时锁定 body 滚动；多层弹层嵌套时每层恢复自己保存的 overflow 值。
   useEffect(() => {
     if (!open) return;
     pushModalLayer();
-    return popModalLayer;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      popModalLayer();
+      document.body.style.overflow = previousOverflow;
+    };
   }, [open]);
 
   // Esc：注册到仲裁栈（栈顶优先），**不依赖焦点位置**。
@@ -307,7 +315,7 @@ export function Modal({
       />
       <div
         ref={dialogRef}
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-labelledby={labelledById}
         tabIndex={-1}

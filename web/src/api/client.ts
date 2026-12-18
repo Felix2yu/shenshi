@@ -35,6 +35,7 @@ import type {
   WebPushSubscription
 } from '../types';
 import { newClientId } from '../lib/offline';
+import { ApiError as HttpApiError, createHttpClient, type ResponseContext } from './http-client';
 
 export class ApiError extends Error {
   status: number;
@@ -64,6 +65,52 @@ export function setUnauthorizedHandler(fn: (() => void) | null): void {
   onUnauthorized = fn;
 }
 
+function resolveErrorMessage(ctx: ResponseContext): string | undefined {
+  const body = ctx.json;
+  if (body && typeof body === 'object' && 'error' in body) {
+    const message = (body as { error?: unknown }).error;
+    if (typeof message === 'string' && message) return message;
+  }
+  // 旧实现会把非 JSON 错误正文包成 { error: text }，这里保持同一兜底文案来源。
+  if (!ctx.jsonOk && ctx.text) return ctx.text;
+  return undefined;
+}
+
+function normalizeResponse<T>(ctx: ResponseContext): T {
+  if (ctx.text === '') return null as T;
+  // 旧实现对非法 JSON 成功响应也返回 { error: text }，保留这个容错契约。
+  return (ctx.jsonOk ? ctx.json : { error: ctx.text }) as T;
+}
+
+const clientOptions = {
+  // 本仓旧 request 没有统一超时；长备份/慢网络行为保持不变，需要取消时由调用方传 signal。
+  timeoutMs: 0,
+  credentials: 'same-origin' as RequestCredentials,
+  onUnauthorized: () => onUnauthorized?.(),
+  resolveErrorMessage,
+  normalize: normalizeResponse
+};
+
+const jsonHttpClient = createHttpClient({
+  ...clientOptions,
+  fallbackErrorMessage: ({ status }) => `请求失败（${status}）`
+});
+
+const uploadHttpClient = createHttpClient({
+  ...clientOptions,
+  fallbackErrorMessage: ({ status }) => `上传失败（${status}）`
+});
+
+function toLocalError(error: unknown): unknown {
+  if (error instanceof HttpApiError) {
+    if (error.status === 0) {
+      return new ApiError('无法连接到服务，请确认「慎始」服务正在运行', 0);
+    }
+    return new ApiError(error.message, error.status);
+  }
+  return error;
+}
+
 async function request<T>(
   method: string,
   path: string,
@@ -72,61 +119,29 @@ async function request<T>(
   /** 额外的请求头。并发保护用它带 If-Match（见 api.updateTask）。 */
   headers?: Record<string, string>
 ): Promise<T> {
-  const init: RequestInit = {
-    method,
-    headers: { Accept: 'application/json', ...(headers ?? {}) },
-    signal
-  };
-  if (body !== undefined) {
-    init.headers = { ...init.headers, 'Content-Type': 'application/json' };
-    init.body = JSON.stringify(body);
-  }
-  let resp: Response;
   try {
-    resp = await fetch(path, init);
-  } catch (e) {
-    // 主动取消（signal.aborted）不是"连不上服务"：调用方按取消处理，别弹错误。
-    if (signal?.aborted) throw e;
-    throw new ApiError('无法连接到服务，请确认「慎始」服务正在运行', 0);
+    return await jsonHttpClient.request<T>(path, {
+      method,
+      signal,
+      headers: {
+        Accept: 'application/json',
+        ...(headers ?? {}),
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
+      },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  } catch (error) {
+    throw toLocalError(error);
   }
-  const text = await resp.text();
-  let data: unknown = null;
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = { error: text };
-    }
-  }
-  if (!resp.ok) {
-    if (resp.status === 401) onUnauthorized?.();
-    const msg = (data as { error?: string } | null)?.error || `请求失败（${resp.status}）`;
-    throw new ApiError(msg, resp.status);
-  }
-  return data as T;
 }
 
-/**
- * readJSON 解析一个**已经拿到 Response** 的 JSON 响应。
- * multipart 上传（备份导入、第三方导入）不能走 request —— 它只发 JSON，
- * 所以这几处各自 fetch 之后需要同一套解析与错误处理，重复三遍必然漏改一处。
- */
-async function readJSON<T>(resp: Response): Promise<T> {
-  const text = await resp.text();
-  let data: unknown = null;
-  if (text) {
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = { error: text };
-    }
+/** multipart 上传（备份导入、第三方导入）复用同一套错误解析与 401 处理。 */
+async function formRequest<T>(path: string, form: FormData): Promise<T> {
+  try {
+    return await jsonHttpClient.request<T>(path, { method: 'POST', body: form });
+  } catch (error) {
+    throw toLocalError(error);
   }
-  if (!resp.ok) {
-    if (resp.status === 401) onUnauthorized?.();
-    const msg = (data as { error?: string } | null)?.error || `请求失败（${resp.status}）`;
-    throw new ApiError(msg, resp.status);
-  }
-  return data as T;
 }
 
 function qs(params: Record<string, string | number | undefined | null>): string {
@@ -397,11 +412,10 @@ export const api = {
    * 上传备份文件导入：可以是裸 JSON，也可以是导出接口产出的压缩包（含附件）。
    * 走 multipart 而不是塞进 JSON —— 附件是字节流，base64 会白白膨胀三分之一。
    */
-  importBackupFile: async (file: File, mode: 'merge' | 'replace') => {
+  importBackupFile: (file: File, mode: 'merge' | 'replace') => {
     const fd = new FormData();
     fd.append('file', file);
-    const resp = await fetch(`/api/import/file?mode=${mode}`, { method: 'POST', body: fd });
-    return readJSON<ImportResult>(resp);
+    return formRequest<ImportResult>(`/api/import/file?mode=${mode}`, fd);
   },
 
   /**
@@ -410,18 +424,19 @@ export const api = {
    * 分两步不是为了多一次请求，而是导入是唯一「会凭空多出很多条数据」的操作——
    * 用户在按确定之前必须看清会进来多少、丢些什么（循环规则、提醒都不迁移）。
    */
-  previewThirdParty: async (file: File) => {
+  previewThirdParty: (file: File) => {
     const fd = new FormData();
     fd.append('file', file);
-    const resp = await fetch('/api/import/third-party/preview', { method: 'POST', body: fd });
-    return readJSON<ThirdPartyPreview>(resp);
+    return formRequest<ThirdPartyPreview>('/api/import/third-party/preview', fd);
   },
 
-  importThirdParty: async (file: File) => {
+  importThirdParty: (file: File) => {
     const fd = new FormData();
     fd.append('file', file);
-    const resp = await fetch('/api/import/third-party', { method: 'POST', body: fd });
-    return readJSON<{ result: ImportResult; preview: ThirdPartyPreview }>(resp);
+    return formRequest<{ result: ImportResult; preview: ThirdPartyPreview }>(
+      '/api/import/third-party',
+      fd
+    );
   },
 
   stats: (days = 30) => request<Stats>('GET', `/api/stats?days=${days}`),
@@ -507,14 +522,14 @@ export const api = {
   uploadAttachment: async (taskId: number, file: File): Promise<Attachment> => {
     const form = new FormData();
     form.append('file', file);
-    const resp = await fetch(`/api/tasks/${taskId}/attachments`, { method: 'POST', body: form });
-    const text = await resp.text();
-    const data = text ? JSON.parse(text) : null;
-    if (!resp.ok) {
-      if (resp.status === 401) onUnauthorized?.();
-      throw new ApiError(data?.error || `上传失败（${resp.status}）`, resp.status);
+    try {
+      return await uploadHttpClient.request<Attachment>(`/api/tasks/${taskId}/attachments`, {
+        method: 'POST',
+        body: form
+      });
+    } catch (error) {
+      throw toLocalError(error);
     }
-    return data as Attachment;
   },
   /** 附件下载地址：交给浏览器直接下载，便于大文件走流式。 */
   attachmentURL: (id: number) => `/api/attachments/${id}`,
