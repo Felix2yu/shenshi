@@ -28,9 +28,9 @@ VOLUME ["/app/data"]
 
 EXPOSE 8787
 
-# 健康检查走 /api/health：该接口即使启用了访问口令也免鉴权，探活不会被 401 挡住
+# 健康检查走 /healthz：该接口即使启用了访问口令也免鉴权，探活不会被 401 挡住（旧 /api/health 保留为别名）
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD wget -q -O- http://127.0.0.1:8787/api/health >/dev/null || exit 1
+    CMD wget -q -O- http://127.0.0.1:8787/healthz >/dev/null || exit 1
 
 # ENTRYPOINT 由基镜提供（PUID/PGID 降权后 exec 本命令），这里只给服务命令
 CMD ["/app/shenshi", "-addr", ":8787"]
