@@ -169,6 +169,8 @@ func (s *Server) routes() {
 		}
 	}
 
+	// /healthz 是跨仓库统一探活入口（见 .github/docs/api-contract.md），/api/health 保留为别名。
+	s.mux.HandleFunc("GET /healthz", h(s.health))
 	s.mux.HandleFunc("GET /api/health", h(s.health))
 	s.mux.HandleFunc("GET /api/bootstrap", h(s.bootstrap))
 

@@ -21,7 +21,7 @@ import (
 //     一把足够长的口令 + 常量时间比较 + 失败节流，安全性已经够用。
 //   - Cookie 而非每次带 Header：这样前端静态资源也能被同一道门保护，
 //     未登录时直接看到登录页，而不是加载了整个应用再满屏报错。
-//   - `/api/health` 与 `/api/auth/*` 免鉴权：前者供容器健康检查，后者是登录本身。
+//   - `/healthz`、`/api/health` 与 `/api/auth/*` 免鉴权：前者供容器健康检查，后者是登录本身。
 
 const (
 	authCookie   = "shenshi_token"
@@ -58,7 +58,7 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		// 健康检查供容器探活；登录接口本身当然不能要求先登录。
-		if p == "/api/health" || strings.HasPrefix(p, "/api/auth/") {
+		if (p == "/healthz" && (r.Method == http.MethodGet || r.Method == http.MethodHead)) || p == "/api/health" || strings.HasPrefix(p, "/api/auth/") {
 			next.ServeHTTP(w, r)
 			return
 		}
