@@ -83,8 +83,9 @@ function normalizeResponse<T>(ctx: ResponseContext): T {
 }
 
 const clientOptions = {
-  // 本仓旧 request 没有统一超时；长备份/慢网络行为保持不变，需要取消时由调用方传 signal。
-  timeoutMs: 0,
+  // 统一超时：弱网/TCP 挂起时不能让启动流程无限停在加载态。
+  // 15s 覆盖常规 API；大文件上传单独放宽（见 uploadHttpClient）。
+  timeoutMs: 15_000,
   credentials: 'same-origin' as RequestCredentials,
   onUnauthorized: () => onUnauthorized?.(),
   resolveErrorMessage,
@@ -98,6 +99,7 @@ const jsonHttpClient = createHttpClient({
 
 const uploadHttpClient = createHttpClient({
   ...clientOptions,
+  timeoutMs: 120_000,
   fallbackErrorMessage: ({ status }) => `上传失败（${status}）`
 });
 

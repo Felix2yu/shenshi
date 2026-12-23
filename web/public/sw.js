@@ -31,6 +31,15 @@ const SHELL_URLS = [
 ];
 
 /**
+ * 构建产物清单（由 vite.config.ts 构建时替换 __SHENSHI_ASSETS__）。
+ *
+ * 首屏 JS/CSS 必须在 install 阶段就写进壳缓存：首次访问时 SW 还没接管页面，
+ * 运行时的 cacheFirst 来不及把这些带哈希的文件存下来；若不预缓存，
+ * 用户装完 PWA 后第一次离线打开就只有 HTML 而脚本 404 → 白屏。
+ */
+const BUILD_ASSETS = /*__SHENSHI_ASSETS__*/ [];
+
+/**
  * 这些接口不能进缓存：
  *   - /api/export*    导出走浏览器下载，体积大且是一次性的，缓存起来只占地方。
  *   - /api/attachments* 附件是二进制流，走的是 attachment URL，不该进 JSON 缓存。
@@ -127,11 +136,23 @@ async function staleWhileRevalidate(request, cacheName) {
   return cached;
 }
 
+/**
+ * 网络等待上限：弱网/假在线（TCP 挂起）时不能让页面无限等。
+ * 超时后 networkFirst 走 catch 回退缓存；无缓存则抛错，让页面尽快进入错误态。
+ */
+const SW_NET_TIMEOUT_MS = 8000;
+
+function fetchWithTimeout(request, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return fetch(request, { signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 /** 读缓存的网络优先策略：拿到就顺手更新缓存，拿不到才回退。 */
 async function networkFirst(request, cacheName, fallback) {
   const cache = await caches.open(cacheName);
   try {
-    const resp = await fetch(request);
+    const resp = await fetchWithTimeout(request, SW_NET_TIMEOUT_MS);
     // 只留成功且未被显式声明不可缓存的响应。出错响应（401 / 500）缓存下来
     // 会把「登出态」和「服务异常」伪装成正常数据，比没有缓存更糟。
     if (resp && resp.ok && resp.type !== 'opaque') {
@@ -166,7 +187,7 @@ self.addEventListener('install', (event) => {
       // 逐个 add 而不是整体 addAll：某一个图标 404 不该让整次安装失败，
       // 否则连界面都离不了线。缓存里缺哪一项，运行时还会再补。
       await Promise.all(
-        SHELL_URLS.map((url) =>
+        [...SHELL_URLS, ...BUILD_ASSETS].map((url) =>
           cache.add(new Request(url, { cache: 'reload' })).catch(() => undefined)
         )
       );
