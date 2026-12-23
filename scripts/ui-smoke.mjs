@@ -533,7 +533,7 @@ async function main() {
     // 第一下：菜单里的「删除」只负责弹出确认框
     await page.locator('button', { hasText: '删除' }).last().click()
     await page.waitForTimeout(500)
-    const confirmDel = page.locator('[role="dialog"] button', { hasText: '删除' }).last()
+    const confirmDel = page.locator('[role="alertdialog"] button', { hasText: '删除' }).last()
     check('删除习惯弹出应用内确认框', (await confirmDel.count()) === 1)
     // 第二下：确认框里的「删除」才真正执行
     await confirmDel.click()
