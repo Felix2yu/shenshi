@@ -135,9 +135,19 @@ async function main() {
     const chips = await page.locator('text=今天').count()
     check('识别出「今天」预览', chips > 0)
     await quick.press('Enter')
-    await page.waitForTimeout(800)
-    check('任务已出现在今天', (await page.getByText('复看项目材料').count()) > 0)
-    check('标签已挂上', (await page.getByText('#工作').count()) > 0)
+    // 创建成功先弹 toast，再异步 reconcile 才把新任务刷进列表；只等固定毫秒会撞上
+    // 「toast 里有标题但列表还没刷新」，既可能误判标题命中，也看不到标签。
+    const quickRow = page.locator('div.group\\/row').filter({ hasText: '复看项目材料' }).first()
+    let quickRowCount = 0
+    let quickTagged = false
+    for (let i = 0; i < 40; i++) {
+      quickRowCount = await quickRow.count()
+      quickTagged = (await quickRow.getByText('#工作').count()) > 0
+      if (quickRowCount > 0 && quickTagged) break
+      await page.waitForTimeout(250)
+    }
+    check('任务已出现在今天', quickRowCount > 0)
+    check('标签已挂上', quickTagged)
     await page.screenshot({ path: path.join(shotDir, '02-quickadd.png') })
 
     section('④ 晨省：勾完即走，不翻回未完成')
