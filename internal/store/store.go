@@ -25,6 +25,9 @@ type Store struct {
 	attachmentDir string
 	backupDir     string
 
+	// now 仅测试注入固定时间，保证导出结果可复现；为 nil 时使用 model.Now。
+	now func() string
+
 	hookMu sync.RWMutex
 	hooks  []EventHook
 

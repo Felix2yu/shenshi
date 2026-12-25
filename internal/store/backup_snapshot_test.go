@@ -126,6 +126,8 @@ func TestOpenForExport(t *testing.T) {
 // TestWriteZIPStream 流式导出与内存导出逐字节一致，附件计数一致。
 func TestWriteZIPStream(t *testing.T) {
 	s := newTestStore(t)
+	// 固定导出时间：两次导出若跨秒，manifest 里的 exportedAt 会变，逐字节比较必然失败。
+	s.now = func() string { return "2026-01-01T00:00:00Z" }
 	task := mustCreateTask(t, s, "流式任务", nil)
 	if _, err := s.SaveAttachment(task.ID, "a.txt", "text/plain", strings.NewReader("附件内容")); err != nil {
 		t.Fatalf("SaveAttachment: %v", err)

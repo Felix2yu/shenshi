@@ -75,6 +75,14 @@ type txer interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
+// nowString 是导出时间戳的时钟入口；测试注入固定值以对比流式与内存导出的字节一致性。
+func (s *Store) nowString() string {
+	if s.now != nil {
+		return s.now()
+	}
+	return model.Now()
+}
+
 // Export 导出全量数据。任务一律含子任务与标签，保证备份是自洽的。
 func (s *Store) Export() (*ExportBundle, error) {
 	// 用扁平分组而非树：备份是「一张表一份数据」，嵌套结构在导入时还要再拆一次。
@@ -150,7 +158,7 @@ func (s *Store) Export() (*ExportBundle, error) {
 	return &ExportBundle{
 		Version:      exportVersion,
 		App:          "慎始",
-		ExportedAt:   model.Now(),
+		ExportedAt:   s.nowString(),
 		InboxListID:  inbox,
 		Folders:      folders,
 		Lists:        lists,
