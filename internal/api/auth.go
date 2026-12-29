@@ -80,7 +80,7 @@ func (g *gate) wrap(next http.Handler) http.Handler {
 			time.Sleep(authFailWait)
 		}
 
-		if strings.HasPrefix(p, "/api/") {
+		if strings.HasPrefix(p, "/api/") || p == "/mcp" {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "需要访问口令"})
 			return
 		}

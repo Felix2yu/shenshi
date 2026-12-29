@@ -487,6 +487,31 @@ CI 配置另在 `.github/`（`workflows/ci.yml`、`dependabot.yml`）。
 | POST | `/api/templates/{id}/instantiate` | 按模板生成任务（可覆盖清单与日期） |
 | GET | `/api/backups` · POST `/api/backups/run` | 自动备份状态与立即备份 |
 | Any | `/caldav/…` · `/.well-known/caldav` | CalDAV（日历 + 提醒事项，Apple 客户端兼容） |
+| Any | `/mcp` | MCP 服务（Streamable HTTP，无状态 JSON 响应），复用 `SHENSHI_TOKEN` 鉴权 |
+
+---
+
+## MCP（AI 客户端接入）
+
+`/mcp` 使用官方 `github.com/modelcontextprotocol/go-sdk` 暴露 MCP 服务，与 `/api/*` 共用同一道令牌门禁（`SHENSHI_TOKEN`，支持 Bearer / Cookie / `?token=`）。
+
+- **工具（13 个）**：`today_overview`、`search_tasks`、`get_task`、`create_task`、`update_task`、`complete_task`、`reopen_task`、`batch_tasks`、`habits_summary`、`check_habit`、`get_review`、`save_review`、`get_stats`。`complete_task` / `reopen_task` 为置位式幂等语义；`batch_tasks` 的 delete 需 `confirm=true`，否则只返回 `dryRun` 预览。
+- **资源**：`shenshi://today`、`shenshi://week/summary`、`shenshi://review/{date}`（资源模板）。
+- **提示词**：`daily_plan`（晨间规划）、`daily_review`（晚间复盘）、`overdue_triage`（逾期清理）。
+
+客户端配置示例（`SHENSHI_TOKEN` 未设置时省略 `headers`）：
+
+```json
+{
+  "mcpServers": {
+    "shenshi": {
+      "type": "http",
+      "url": "http://localhost:8787/mcp",
+      "headers": { "Authorization": "Bearer <SHENSHI_TOKEN>" }
+    }
+  }
+}
+```
 
 ---
 

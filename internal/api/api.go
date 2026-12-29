@@ -13,6 +13,7 @@ import (
 	"time"
 
 	shenshicaldav "github.com/Felix2yu/shenshi/internal/caldav"
+	shenshimcp "github.com/Felix2yu/shenshi/internal/mcp"
 	"github.com/Felix2yu/shenshi/internal/store"
 )
 
@@ -40,6 +41,8 @@ func New(st *store.Store, token string) *Server {
 		stream: newStreamBroker(),
 	}
 	s.routes()
+	// MCP：与主服务同一道门（gate 包在最外层），Bearer / Cookie / query 均可。
+	s.mux.Handle("/mcp", shenshimcp.HTTPHandler(&shenshimcp.Deps{Store: st}))
 	s.registerWebhooks()
 	// 任务一变就记进 CalDAV 变更日志，增量同步才有得可查。
 	st.OnEvent(dav.Backend().SyncHook())
@@ -91,7 +94,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}}
 	}
 	s.root.ServeHTTP(out, r)
-	if strings.HasPrefix(r.URL.Path, "/api/") {
+	if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/mcp" {
 		log.Printf("%s %s -> %d (%s)", r.Method, redactURI(r.URL.RequestURI()), sw.code, time.Since(start).Round(time.Millisecond))
 	}
 }
