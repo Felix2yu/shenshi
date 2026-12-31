@@ -45,6 +45,33 @@ func (s *Store) ExportZIP() (*ZipExport, error) {
 	return out, nil
 }
 
+// ZipAttachmentCounts 只统计压缩包会带上的附件数（含磁盘缺失数），不读文件内容。
+// 流式导出要在写响应头之前填 X-Shenshi-Attachments* 计数，用它在不整包落内存的前提下拿到数。
+func (s *Store) ZipAttachmentCounts() (files, missing int, err error) {
+	rows, err := s.db.Query(`SELECT DISTINCT file FROM attachments WHERE file <> ''`)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var stored string
+		if err := rows.Scan(&stored); err != nil {
+			return 0, 0, err
+		}
+		clean, valid := safeStoredName(stored)
+		if !valid {
+			missing++
+			continue
+		}
+		if _, statErr := os.Stat(filepath.Join(s.attachmentDir, clean)); statErr != nil {
+			missing++
+			continue
+		}
+		files++
+	}
+	return files, missing, rows.Err()
+}
+
 // WriteZIP 与 ExportZIP 内容一致，但压缩包边生成边写进 w。
 // 附件动辄上百 MB，给导出子命令与自动备份用流式路径，省掉一份整包内存。
 func (s *Store) WriteZIP(w io.Writer) (*ZipExport, error) {
@@ -229,12 +256,8 @@ func readZipBundle(zr *zip.Reader) (*ExportBundle, AttachmentSource, error) {
 		return nil, nil, fmt.Errorf("读取压缩包内的备份失败: %w", err)
 	}
 	defer rc.Close()
-	data, err := io.ReadAll(io.LimitReader(rc, importJSONLimit))
-	if err != nil {
-		return nil, nil, err
-	}
 	var b ExportBundle
-	if err := json.Unmarshal(data, &b); err != nil {
+	if err := json.NewDecoder(io.LimitReader(rc, importJSONLimit)).Decode(&b); err != nil {
 		return nil, nil, ValidationError{Msg: "备份解析失败: " + err.Error()}
 	}
 	return &b, &zipSource{files: files}, nil

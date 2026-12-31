@@ -19,16 +19,11 @@ const importFileLimit = 512 << 20
 
 // exportJSON 下载全量备份。
 func (s *Server) exportJSON(w http.ResponseWriter, r *http.Request) error {
-	data, err := s.st.ExportJSON()
-	if err != nil {
-		return err
-	}
 	stamp := time.Now().Format("20060102-150405")
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="shenshi-backup-`+stamp+`.json"`)
 	w.WriteHeader(http.StatusOK)
-	_, err = w.Write(data)
-	return err
+	return s.st.WriteJSON(w)
 }
 
 // exportZIP 下载一份自洽的完整备份：JSON 在包根上，附件在 attachments/ 下。
@@ -36,32 +31,27 @@ func (s *Server) exportJSON(w http.ResponseWriter, r *http.Request) error {
 // 这是推荐的备份方式 —— 单独一份 JSON 只带得走文字，附件留在磁盘上，
 // 换机器、换数据目录就丢了。
 func (s *Server) exportZIP(w http.ResponseWriter, r *http.Request) error {
-	res, err := s.st.ExportZIP()
+	files, missing, err := s.st.ZipAttachmentCounts()
 	if err != nil {
 		return err
 	}
 	stamp := time.Now().Format("20060102-150405")
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="shenshi-backup-`+stamp+`.zip"`)
-	w.Header().Set("X-Shenshi-Attachments", strconv.Itoa(res.Files))
-	w.Header().Set("X-Shenshi-Attachments-Missing", strconv.Itoa(res.Missing))
+	w.Header().Set("X-Shenshi-Attachments", strconv.Itoa(files))
+	w.Header().Set("X-Shenshi-Attachments-Missing", strconv.Itoa(missing))
 	w.WriteHeader(http.StatusOK)
-	_, err = w.Write(res.Data)
+	_, err = s.st.WriteZIP(w)
 	return err
 }
 
 // exportCSV 下载任务表格，供 Excel 等工具消费。
 func (s *Server) exportCSV(w http.ResponseWriter, r *http.Request) error {
-	data, err := s.st.ExportCSV()
-	if err != nil {
-		return err
-	}
 	stamp := time.Now().Format("20060102-150405")
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="shenshi-tasks-`+stamp+`.csv"`)
 	w.WriteHeader(http.StatusOK)
-	_, err = w.Write(data)
-	return err
+	return s.st.WriteCSV(w)
 }
 
 // importBackup 导入备份，?mode=merge（默认，追加副本）或 replace（清空重建）。

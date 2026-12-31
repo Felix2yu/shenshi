@@ -214,31 +214,41 @@ func (s *Store) rawTaskLinks() ([]model.TaskLink, error) {
 	return out, rows.Err()
 }
 
-// ExportJSON 返回带缩进的 JSON，便于人工查看与 diff。
-func (s *Store) ExportJSON() ([]byte, error) {
+// WriteJSON 把全量备份以带缩进的 JSON 流式写入 w，避免整包先落内存。
+func (s *Store) WriteJSON(w io.Writer) error {
 	b, err := s.Export()
 	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(b)
+}
+
+// ExportJSON 返回带缩进的 JSON，便于人工查看与 diff。HTTP 导出走 WriteJSON。
+func (s *Store) ExportJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	if err := s.WriteJSON(&buf); err != nil {
 		return nil, err
 	}
-	return json.MarshalIndent(b, "", "  ")
+	return buf.Bytes(), nil
 }
 
 var priorityLabel = map[int]string{0: "无", 1: "低", 2: "中", 3: "高"}
 
-// ExportCSV 把任务摊平成一张表，供 Excel 或其它工具消费。
-// 只导出任务本身——CSV 往返会丢失子任务与重复规则等结构，需要完整备份请用 JSON。
-func (s *Store) ExportCSV() ([]byte, error) {
+// WriteCSV 把任务摊平成一张表边生成边写入 w，供导出接口流式下发。
+func (s *Store) WriteCSV(out io.Writer) error {
 	lists, err := s.Lists()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	folders, err := s.Folders()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	tasks, err := s.ListTasks(TaskFilter{Status: "all", SortBy: "manual", IncludeArchived: true})
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	folderOf := map[int64]string{}
@@ -250,16 +260,17 @@ func (s *Store) ExportCSV() ([]byte, error) {
 		listOf[l.ID] = l
 	}
 
-	var buf bytes.Buffer
-	buf.WriteString("\xEF\xBB\xBF") // BOM：让 Excel 正确识别 UTF-8
-	w := csv.NewWriter(&buf)
+	if _, err := out.Write([]byte("\xEF\xBB\xBF")); err != nil { // BOM：让 Excel 正确识别 UTF-8
+		return err
+	}
+	w := csv.NewWriter(out)
 
 	if err := w.Write([]string{
 		"id", "标题", "清单", "分组", "状态", "优先级", "置顶", "收藏",
 		"开始日期", "日期", "开始时间", "结束时间", "链接", "重复规则", "重要", "紧急",
 		"标签", "子任务已完成", "子任务总数", "备注", "创建时间", "完成时间",
 	}); err != nil {
-		return nil, err
+		return err
 	}
 
 	for _, t := range tasks {
@@ -300,11 +311,18 @@ func (s *Store) ExportCSV() ([]byte, error) {
 			t.CreatedAt,
 			derefStr(t.CompletedAt, ""),
 		}); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	w.Flush()
-	if err := w.Error(); err != nil {
+	return w.Error()
+}
+
+// ExportCSV 返回整份 CSV 字节（小规模调用与测试用）；HTTP 导出走 WriteCSV。
+// 只导出任务本身——CSV 往返会丢失子任务与重复规则等结构，需要完整备份请用 JSON。
+func (s *Store) ExportCSV() ([]byte, error) {
+	var buf bytes.Buffer
+	if err := s.WriteCSV(&buf); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

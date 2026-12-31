@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/Felix2yu/shenshi/internal/model"
@@ -25,10 +26,24 @@ const webhookTimeout = 8 * time.Second
 // 投递是「尽力而为」的：失败只记台账、不重试到底，也不回滚任务写入。
 // 任务本身已经落库，外部系统没收到是外部系统的事——把写操作变成分布式事务
 // 只会让本地自用场景变得脆弱。真需要可靠投递，订阅方应该反过来轮询 API。
+const (
+	webhookWorkers   = 4
+	webhookQueueSize = 256
+)
+
+type webhookDelivery struct {
+	h    model.Webhook
+	kind string
+	task *model.Task
+}
+
 type dispatcher struct {
 	st     *store.Store
 	client *http.Client
 	logf   func(format string, v ...any)
+
+	once  sync.Once
+	queue chan webhookDelivery
 }
 
 func newDispatcher(st *store.Store, logf func(format string, v ...any)) *dispatcher {
@@ -38,8 +53,23 @@ func newDispatcher(st *store.Store, logf func(format string, v ...any)) *dispatc
 	return &dispatcher{st: st, client: &http.Client{Timeout: webhookTimeout}, logf: logf}
 }
 
+// start 启动固定数量的投递 worker；队列满时由 hook 丢弃并记录日志。
+func (d *dispatcher) start() {
+	d.once.Do(func() {
+		d.queue = make(chan webhookDelivery, webhookQueueSize)
+		for i := 0; i < webhookWorkers; i++ {
+			go func() {
+				for job := range d.queue {
+					d.send(job.h, job.kind, job.task)
+				}
+			}()
+		}
+	})
+}
+
 // hook 返回注册到 store 上的事件钩子。
 func (d *dispatcher) hook() store.EventHook {
+	d.start()
 	return func(kind string, payload any) {
 		t, ok := payload.(*model.Task)
 		if !ok || t == nil {
@@ -51,7 +81,11 @@ func (d *dispatcher) hook() store.EventHook {
 			return
 		}
 		for _, h := range hooks {
-			go d.send(h, kind, t)
+			select {
+			case d.queue <- webhookDelivery{h: h, kind: kind, task: t}:
+			default:
+				d.logf("webhook: 投递队列已满，丢弃 %s 到 %s 的事件", kind, h.URL)
+			}
 		}
 	}
 }
