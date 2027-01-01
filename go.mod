@@ -5,7 +5,7 @@ go 1.27.1
 require (
 	github.com/daaku/webpush v0.5.0
 	github.com/emersion/go-ical v0.0.0-20250609112844-439c63cef608
-	github.com/emersion/go-webdav v0.8.1
+	github.com/emersion/go-webdav v0.8.2
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/unraid/apprise-go v0.4.3
 	modernc.org/sqlite v1.64.0
