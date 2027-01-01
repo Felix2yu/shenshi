@@ -4,7 +4,7 @@
 背景（2026-10-01 实测）：Safari 挑 manifest 图标时无条件抢 maskable，且生成 icns 时
 把内容缩进 80% 模板、字再压一档 —— Dock 里字小。本脚本绕开整条链路：
 
-  web/public/icons/icon-dock-1024.png（满幅方章，gen-icons.mjs 渲染）
+  web/static/icons/icon-dock-1024.png（满幅方章，gen-icons.mjs 渲染）
     → 按 Apple 模板比例（1024 画布、内容 824 居中）合成
     → iconset 各尺寸 → iconutil 打包 icns
     → 备份原文件后替换 ~/Applications/<app>.app/Contents/Resources/ApplicationIcon.icns
@@ -60,7 +60,7 @@ def main():
     ap.add_argument('app', nargs='?', help='web app 名称（~/Applications/<名>.app）')
     ap.add_argument('--no-restart', action='store_true', help='不重启 Dock')
     ap.add_argument('--out', help='只导出 icns 到该路径，不替换 app bundle')
-    ap.add_argument('--src', default='/Users/yufei/Git/shenshi/web/public/icons/icon-dock-1024.png')
+    ap.add_argument('--src', default='/Users/yufei/Git/shenshi/web/static/icons/icon-dock-1024.png')
     args = ap.parse_args()
 
     src = Path(args.src)

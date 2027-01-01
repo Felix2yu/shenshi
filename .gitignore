@@ -232,3 +232,4 @@ secrets/
 DerivedData/
 xcuserdata/
 *.xcuserstate
+web/.svelte-kit/

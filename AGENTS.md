@@ -1,6 +1,6 @@
 # 慎始（shenshi）项目指令
 
-前端位于 `web/`：React 19 + Vite 8 + Tailwind CSS v4，Go 后端通过 `go:embed` 将前端产物打进单文件二进制。
+前端位于 `web/`：Svelte 5（SvelteKit 3 + adapter-static，纯 SPA）+ Vite 8 + Tailwind CSS v4，Go 后端通过 `go:embed` 将前端产物打进单文件二进制。
 
 ## 包管理器（强制）
 
@@ -20,7 +20,8 @@
 | `pnpm dev` | 启动 Vite 开发服务器 |
 | `pnpm build` | 构建前端产物 |
 | `pnpm preview` | 预览构建产物 |
-| `pnpm typecheck` | TypeScript 类型检查（`tsc --noEmit`） |
+| `pnpm typecheck` | Svelte 类型检查（`svelte-kit sync` + `svelte-check`，阈值 error） |
+| `pnpm lint` | 格式与 lint（`prettier --check` + `eslint`） |
 
 ## 后端开发（仓库根）
 

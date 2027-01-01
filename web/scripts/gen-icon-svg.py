@@ -11,7 +11,7 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.svgPathPen import SVGPathPen
 
 FONT = '/Users/yufei/git/shenshi/web/scripts/fonts/LiBianLiShuTi-2.otf'
-OUT = '/Users/yufei/git/shenshi/web/public/icons/favicon.svg'
+OUT = '/Users/yufei/git/shenshi/web/static/icons/favicon.svg'
 CHAR = '慎'
 SEAL = '#b4553d'
 CREAM = '#fdf6ef'

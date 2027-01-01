@@ -17,11 +17,7 @@
  *      队列里后续指向该任务的操作靠 idMap 改写，不依赖临时 id 一直有效。
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-
 import type { List, Selection, Subtask, Task, TaskPatch } from '../types';
-
-import { useLatest } from './useLatest';
 
 // ---------- IndexedDB 薄封装 ----------
 
@@ -343,29 +339,6 @@ export async function clearOutbox(): Promise<void> {
   await commit(db, OUTBOX, (s) => s.clear()).catch(() => undefined);
 }
 
-// ---------- 网络状态 ----------
-
-/**
- * 浏览器报的 online 只说明「有网卡」，不代表服务在跑。
- * 所以这里只把它当提示用，判定失败是否该排队看的是请求本身。
- */
-export function useOnline(): boolean {
-  const [online, setOnline] = useState(() =>
-    typeof navigator === 'undefined' ? true : navigator.onLine
-  );
-  useEffect(() => {
-    const up = () => setOnline(true);
-    const down = () => setOnline(false);
-    window.addEventListener('online', up);
-    window.addEventListener('offline', down);
-    return () => {
-      window.removeEventListener('online', up);
-      window.removeEventListener('offline', down);
-    };
-  }, []);
-  return online;
-}
-
 // ---------- 重放 ----------
 
 /** 超过这个次数就不再重试：多半是这条数据本身有问题，再试也是一样的结果。 */
@@ -561,26 +534,7 @@ export async function replayOutbox(): Promise<ReplayReport> {
 
 // ---------- Service Worker 注册与更新 ----------
 
-export interface UpdateState {
-  /** 已经有新版本装好了，正等着用户点「更新」。 */
-  updateReady: boolean;
-  /**
-   * 这一版等待中 SW 的标识（脚本 URL）。
-   *
-   * 提示框「关掉就不再打扰」的可行靠它：UI 记下被关掉的是哪一批，
-   * 下一次装好的是另一个文件（也就是又发了一版），就得重新提示一次。
-   * 没有它，用户关掉提示后只能等他自己发现界面还是旧的。
-   */
-  updateKey: string | null;
-  /** 点更新：让等待中的新 SW 立刻接管，然后重载。 */
-  applyUpdate: () => Promise<void>;
-  /** 设置里的「彻底清除」：删光所有缓存与本地离线数据，注销 SW 后重载。 */
-  hardReset: () => Promise<void>;
-  /** 当前是否由 Service Worker 接管（装在主屏幕上时为真）。 */
-  controlled: boolean;
-}
-
-function postToSW(message: unknown): Promise<void> {
+export function postToSW(message: unknown): Promise<void> {
   return navigator.serviceWorker?.ready
     .then((reg) => {
       reg.active?.postMessage(message);
@@ -594,130 +548,27 @@ function postToSW(message: unknown): Promise<void> {
  * 关键在于**不自动 skipWaiting**：直接换掉正在用的页面，用户正在编辑的备注就没了。
  * 这里只把新版本标记成「可更新」，由用户点一下再切。
  */
-export function useServiceWorker(): UpdateState {
-  const [updateReady, setUpdateReady] = useState(false);
-  const [updateKey, setUpdateKey] = useState<string | null>(null);
-  const [controlled, setControlled] = useState(() => !!navigator.serviceWorker?.controller);
-  const regRef = useRef<ServiceWorkerRegistration | null>(null);
-
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-    // file:// 下没有 SW，也不该有。
-    if (
-      location.protocol !== 'https:' &&
-      location.hostname !== 'localhost' &&
-      location.hostname !== '127.0.0.1'
-    ) {
-      return;
-    }
-
-    let disposed = false;
-
-    const track = (reg: ServiceWorkerRegistration) => {
-      regRef.current = reg;
-      if (disposed) return;
-      // 已经有人在等更新了（上次没点「更新」就关了页面）。
-      if (reg.waiting && navigator.serviceWorker.controller) {
-        setUpdateReady(true);
-        setUpdateKey(reg.waiting.scriptURL);
-      }
-
-      reg.addEventListener('updatefound', () => {
-        const installing = reg.installing;
-        if (!installing) return;
-        installing.addEventListener('statechange', () => {
-          // controller 有值说明不是首次安装，而是「新版本替换旧版本」。
-          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-            setUpdateReady(true);
-            setUpdateKey(installing.scriptURL);
-          }
-        });
-      });
-    };
-
-    navigator.serviceWorker
-      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
-      .then((reg) => {
-        if (disposed) return;
-        track(reg);
-        // 每次打开都主动问一次有没有新版。Safari 对 SW 的检查相当保守，
-        // 光靠浏览器的后台更新，用户往往隔很久都看不到新版本。
-        reg.update().catch(() => undefined);
-      })
-      .catch(() => undefined);
-
-    const onControllerChange = () => setControlled(true);
-    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
-
-    return () => {
-      disposed = true;
-      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
-    };
-  }, []);
-
-  const applyUpdate = useCallback(async () => {
-    const reg = regRef.current;
-    if (reg?.waiting) {
-      await new Promise<void>((resolve) => {
-        const onChange = () => {
-          if (navigator.serviceWorker.controller) resolve();
-        };
-        navigator.serviceWorker.addEventListener('controllerchange', onChange, { once: true });
-        // 发不出去也要照常收尾：等的是一枚可能刚被浏览器回收的 worker，
-        // 抛错绝不能把下面那个 2 秒兜底和 reload 一起吞掉。
-        try {
-          reg.waiting?.postMessage({ type: 'SKIP_WAITING' });
-        } catch {
-          /* 消息没送成，靠兜底定时器收场 */
-        }
-        // 兜底：万一消息没送达，2 秒后照样重载，别把用户卡在旧版本上。
-        setTimeout(() => resolve(), 2000);
-      });
-    }
-    // 新 SW 接管后整页重载：旧 JS 已经把状态写进了内存，不重载会和新版本对不上。
-    window.location.reload();
-  }, []);
-
-  const hardReset = useCallback(async () => {
-    try {
-      await postToSW({ type: 'CLEAR_CACHES' });
-      await clearOutbox();
-      await clearLocalTasks();
-      const regs = await navigator.serviceWorker?.getRegistrations?.();
-      await Promise.all((regs ?? []).map((r) => r.unregister()));
-      if (typeof caches !== 'undefined') {
-        const names = await caches.keys();
-        await Promise.all(names.map((n) => caches.delete(n)));
-      }
-    } catch {
-      /* 清不干净也要让页面重新开始，下面照常重载 */
-    }
-    window.location.reload();
-  }, []);
-
-  return { updateReady, updateKey, applyUpdate, hardReset, controlled };
-}
-
 /**
  * 订阅 Service Worker 的「缓存已换成新版本」通知。
  *
  * 弱网下 SW 先把缓存给了页面，网络随后到位时才拿到真数据；
  * 这时它发一条 SW_REVALIDATED，页面据此再对一次账 ——
  * 否则用户看到的一直是上一次打开时的旧列表，还以为同步坏了。
+ *
+ * Svelte 版：返回清理函数，由调用方在 `$effect` 里挂载。
+ * handler 一律包一层箭头再传（`onSwRevalidated(() => store.reconcile())`），
+ * 注册期不读取、按键/消息触发时才取最新值，不会成为 effect 依赖。
  */
-export function useSwRevalidated(handler: (url: string) => void): void {
-  const ref = useLatest(handler);
-
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-    const onMessage = (e: MessageEvent) => {
-      const data: unknown = e.data;
-      if (!data || typeof data !== 'object') return;
-      const msg = data as { type?: string; url?: string };
-      if (msg.type === 'SW_REVALIDATED' && typeof msg.url === 'string') ref.current(msg.url);
-    };
-    navigator.serviceWorker.addEventListener('message', onMessage);
-    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
-    // ref 为稳定对象，列入依赖只为满足 exhaustive-deps，监听器不因此重建。
-  }, [ref]);
+export function onSwRevalidated(handler: (url: string) => void): () => void {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return () => undefined;
+  }
+  const onMessage = (e: MessageEvent) => {
+    const data: unknown = e.data;
+    if (!data || typeof data !== 'object') return;
+    const msg = data as { type?: string; url?: string };
+    if (msg.type === 'SW_REVALIDATED' && typeof msg.url === 'string') handler(msg.url);
+  };
+  navigator.serviceWorker.addEventListener('message', onMessage);
+  return () => navigator.serviceWorker.removeEventListener('message', onMessage);
 }

@@ -5,7 +5,7 @@
 一个专注「规划与善始善终」的任务管理应用。名字取自《礼记》「慎始而敬终」：开始要慎重，收尾同样要敬重。
 成熟任务管理器的核心能力基本都有，但主线是「规划 → 执行 → 复盘」的闭环，而不是堆功能。
 
-技术栈：**Go 1.27 标准库 + 内嵌 SQLite（纯 Go，无 cgo） + React 19 / Vite 8 / TypeScript 7 / Tailwind v4**。
+技术栈：**Go 1.27 标准库 + 内嵌 SQLite（纯 Go，无 cgo） + Svelte 5（SvelteKit 3 + adapter-static）/ Vite 8 / TypeScript / Tailwind v4**。
 构建产物是**单个可执行文件**（前端经 `go:embed` 打进二进制），运行时只需要它和一个 `.db` 文件。
 
 ![今日视图](docs/screenshots/01-today.png)
@@ -408,18 +408,18 @@ shendu/
 │   └── web/                      # go:embed 位
 │       ├── embed.go              # //go:embed all:dist + FS()
 │       └── dist/                 # 前端构建产物（由 build.sh 生成，供 embed）
-├── web/                          # React 前端
-│   ├── public/
+├── web/                          # Svelte 5 前端（SvelteKit 3 + adapter-static）
+│   ├── static/                   # 原样拷进产物的静态资源（sw.js、manifest、图标）
 │   │   ├── sw.js                 # Service Worker：只管「读」的离线回退
 │   │   ├── manifest.webmanifest  # PWA 清单（图标 / 独立窗口）
 │   │   └── icons/                # 192 / 512 / maskable / apple-touch（PNG）
 │   └── src/
-│       ├── App.tsx               # 三栏装配、全局快捷键
-│       ├── store/AppStore.tsx    # 全局状态（乐观更新 + 对账 + 离线分支）
+│       ├── routes/+page.svelte   # 三栏装配、全局快捷键
+│       ├── store/AppStore.svelte.ts # 全局状态（乐观更新 + 对账 + 离线分支）
 │       ├── api/client.ts         # 接口封装
 │       ├── lib/                  # 日期、自然语言解析、筛选、文案、通知
-│       │   └── offline.ts        # 离线写队列、临时任务、SW 注册与更新
-│       └── components/           # 视图与组件
+│       │   └── offline.ts        # 离线写队列、临时任务
+│       └── lib/components/       # 视图与组件（.svelte，一文件一组件）
 ├── scripts/
 │   ├── build.sh                  # 一键构建
 │   ├── check-toolchain.sh        # 校验各处版本声明是否一致

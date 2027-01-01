@@ -120,7 +120,9 @@ jobs:
         working-directory: web
 
       - name: 前端类型检查
-        run: pnpm exec tsc --noEmit
+        # 前端已迁 Svelte 5：tsc 看不了 .svelte，类型检查统一走 svelte-check
+        # （脚本 = svelte-kit sync && svelte-check --threshold error）
+        run: pnpm run typecheck
         working-directory: web
 
       # NLP 解析器出错不抛异常、只安静算错日期，用固定「今天」的确定性用例钉住

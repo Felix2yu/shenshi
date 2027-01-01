@@ -2,7 +2,7 @@
 /**
  * 生成 PWA / Apple 所需的 PNG 图标。
  *
- * 唯一真源是 public/icons/favicon.svg：字形由 gen-icon-svg.py 从 LiBianLiShuTi-2.otf
+ * 唯一真源是 static/icons/favicon.svg：字形由 gen-icon-svg.py 从 LiBianLiShuTi-2.otf
  * 转成 outline（不依赖系统字体），本脚本只负责「把这一枚矢量按各目标尺寸原生栅格化」。
  * 这么做的理由是 —— 字形放大改的是 favicon.svg，而 Safari「添加到程序坞」用的恰恰也是
  * favicon.svg（manifest 里 sizes:"any" 的 SVG 优先级最高），PNG 若走另一条渲染路径，
@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const webRoot = path.resolve(here, '..')
-const outDir = path.join(webRoot, 'public', 'icons')
+const outDir = path.join(webRoot, 'static', 'icons')
 const refSvg = path.join(outDir, 'favicon.svg')
 
 const require = createRequire(path.join(webRoot, 'noop.js'))
