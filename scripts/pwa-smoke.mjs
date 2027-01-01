@@ -91,7 +91,9 @@ async function suiteInstallable(page, base) {
   // iOS 装 PWA 的两道硬门槛：apple-touch-icon 必须是 PNG 且不透明。
   const apple = await page.getAttribute('link[rel="apple-touch-icon"]', 'href')
   check('页面声明了 apple-touch-icon', !!apple, String(apple))
-  const appleBuf = Buffer.from(await (await fetch(base + apple)).arrayBuffer())
+  // SvelteKit 运行时会把 icon 类 link 的 href 绝对化（e.href = e.href），
+  // 这里必须按 URL 语义解析而不是字符串拼接，否则相对/绝对两种写法要各走一条。
+  const appleBuf = Buffer.from(await (await fetch(new URL(apple, base))).arrayBuffer())
   const isPng = appleBuf
     .subarray(0, 8)
     .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))

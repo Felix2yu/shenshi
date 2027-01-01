@@ -644,6 +644,13 @@ async function main() {
     await page.screenshot({ path: path.join(shotDir, '05-detail-markdown.png') })
 
     // 存为模板
+    // 本节新建的「今天」任务到期即为已过时（date-only 到期默认 09:00），提醒卡片
+    // 会在建任务后的轮询里出现在右下角、盖住详情底部按钮——和 ⑬ 开头那次清理
+    // 同理，点击前必须再清一遍（CI 固定在午夜前后跑，看不到这个白天才出现的窗口）。
+    for (let i = 0; i < 20 && (await page.locator('button[aria-label="关闭提醒"]').count()) > 0; i++) {
+      await page.locator('button[aria-label="关闭提醒"]').first().click()
+      await page.waitForTimeout(120)
+    }
     await page.locator('[data-save-template]').click({ force: true })
     await page.waitForTimeout(900)
     check('存为模板给出反馈', (await page.getByText('已存为模板').count()) > 0)
